@@ -24,31 +24,9 @@ from typing import Optional
 # ---------------------------------------------------------------------------
 SODA_BASE_URL = "https://data.ny.gov/resource/7vem-aaz7.json"
 RENTCAST_BASE_URL = "https://api.rentcast.io/v1/properties"
-MUNICIPALITY_CODE = "343400"
-
-SUBJECT = {
-    "sbl": "57.-1-80",
-    "address": "3271 Fruit Ave",
-    "city": "Medina",
-    "state": "NY",
-    "zip": "14103",
-    "swis": "343489",
-    "property_class": "210",
-    "property_class_desc": "1 Family Res",
-    "neighborhood": "34002 TO S of 104",
-    "acreage": 2.84,
-    "living_area_sqft": 2288,
-    "year_built": 1900,
-    "bedrooms": 4,
-    "full_baths": 2,
-    "stories": 2,
-    "condition": "Fair",
-    "style": "Old style",
-    "assessment_total": 129300,
-    "assessment_land": 25300,
-    "full_market_value": 143700,
-    "equalization_rate": 0.97,
-}
+_SUBJECT_FILE = Path(__file__).parent / "subject.json"
+SUBJECT: dict = json.loads(_SUBJECT_FILE.read_text()) if _SUBJECT_FILE.exists() else {}
+MUNICIPALITY_CODE: str = SUBJECT.get("municipality_code", "343400")
 
 COMP_TOLERANCES = {
     "sqft_pct": 0.40,
@@ -181,13 +159,29 @@ def save_cache(cache: dict):
     CACHE_FILE.write_text(json.dumps(cache, indent=2))
 
 
-def build_comp_data(soda_comps: list[dict], api_key: Optional[str], enrich_limit: int) -> list[dict]:
-    """Enrich SODA comps with RentCast and apply NYS filtering. Uses local cache."""
+def _apply_enrichment(comp: dict, rc: dict):
+    """Apply a cache entry (RentCast or Beacon format) to a comp dict."""
+    comp["enriched"] = True
+    comp["sqft"] = rc.get("squareFootage")
+    comp["year_built"] = rc.get("yearBuilt")
+    comp["acres"] = rc.get("lotSize", 0) / 43560 if rc.get("lotSize") else None
+    comp["bedrooms"] = rc.get("bedrooms")
+    comp["bathrooms"] = rc.get("bathrooms")
+    passes, reasons = is_nys_comparable(comp["sqft"], comp["year_built"], comp["acres"], SUBJECT)
+    comp["nys_qualified"] = passes
+    comp["filter_reasons"] = reasons
+
+
+def build_comp_data(soda_comps: list[dict], api_key: Optional[str], enrich_limit: int,
+                    datasource: str = "beacon") -> list[dict]:
+    """Enrich SODA comps with building data and apply NYS filtering. Uses local cache."""
     cache = load_cache()
     results = []
-    rentcast_calls = 0
+    api_calls = 0
     cache_hits = 0
 
+    # Build comp skeletons and split into cached vs. needs-fetch
+    needs_fetch = []
     for rec in soda_comps:
         sbl = rec.get("print_key_code", "")
         if sbl == SUBJECT["sbl"]:
@@ -195,7 +189,6 @@ def build_comp_data(soda_comps: list[dict], api_key: Optional[str], enrich_limit
 
         assessed = float(rec.get("assessment_total", 0))
         market = float(rec.get("full_market_value", 0))
-        ratio = calc_ratio(assessed, market)
         addr = format_soda_address(rec)
 
         comp = {
@@ -204,68 +197,71 @@ def build_comp_data(soda_comps: list[dict], api_key: Optional[str], enrich_limit
             "prop_class": rec.get("property_class", ""),
             "prop_class_desc": rec.get("property_class_description", ""),
             "assessed": assessed,
-            "market": market,
-            "ratio": ratio,
-            "sqft": None,
-            "year_built": None,
-            "acres": None,
-            "bedrooms": None,
-            "bathrooms": None,
-            "enriched": False,
-            "nys_qualified": False,
-            "filter_reasons": [],
+            "market": float(market),
+            "ratio": calc_ratio(assessed, market),
+            "sqft": None, "year_built": None, "acres": None,
+            "bedrooms": None, "bathrooms": None,
+            "enriched": False, "nys_qualified": False, "filter_reasons": [],
         }
 
         if not addr:
             results.append(comp)
             continue
 
-        # Check cache first
         cache_key = addr.lower().strip()
         if cache_key in cache:
             rc = cache[cache_key]
             cache_hits += 1
-            if rc:  # cached result (not a cached miss)
-                comp["enriched"] = True
-                comp["sqft"] = rc.get("squareFootage")
-                comp["year_built"] = rc.get("yearBuilt")
-                comp["acres"] = rc.get("lotSize", 0) / 43560 if rc.get("lotSize") else None
-                comp["bedrooms"] = rc.get("bedrooms")
-                comp["bathrooms"] = rc.get("bathrooms")
-                passes, reasons = is_nys_comparable(comp["sqft"], comp["year_built"], comp["acres"], SUBJECT)
-                comp["nys_qualified"] = passes
-                comp["filter_reasons"] = reasons
+            if rc and isinstance(rc, dict) and "squareFootage" in rc:
+                _apply_enrichment(comp, rc)
             results.append(comp)
-            continue
+        else:
+            needs_fetch.append((comp, rec))
 
-        # Live API call
-        if api_key and rentcast_calls < enrich_limit:
-            print(f"  [{rentcast_calls + 1}/{enrich_limit}] {addr}...", end="")
-            rc = fetch_rentcast(addr, "Medina", "NY", "14103", api_key)
-            rentcast_calls += 1
-            time.sleep(0.3)
+    # Fetch missing entries from the chosen datasource
+    if needs_fetch and enrich_limit > 0:
+        to_fetch = needs_fetch[:enrich_limit]
+        remaining = needs_fetch[enrich_limit:]
 
-            # Cache the result (even None for misses)
-            cache[cache_key] = rc
+        if datasource == "beacon":
+            import beacon_lookup
+            fetch_recs = [rec for _, rec in to_fetch]
+            cache, api_calls = beacon_lookup.enrich_comps(fetch_recs, cache, len(to_fetch))
+            save_cache(cache)
+            # Apply freshly fetched cache entries
+            for comp, rec in to_fetch:
+                cache_key = format_soda_address(rec).lower().strip()
+                rc = cache.get(cache_key)
+                if rc and isinstance(rc, dict) and "squareFootage" in rc:
+                    _apply_enrichment(comp, rc)
+                results.append(comp)
 
-            if rc:
-                comp["enriched"] = True
-                comp["sqft"] = rc.get("squareFootage")
-                comp["year_built"] = rc.get("yearBuilt")
-                comp["acres"] = rc.get("lotSize", 0) / 43560 if rc.get("lotSize") else None
-                comp["bedrooms"] = rc.get("bedrooms")
-                comp["bathrooms"] = rc.get("bathrooms")
-                passes, reasons = is_nys_comparable(comp["sqft"], comp["year_built"], comp["acres"], SUBJECT)
-                comp["nys_qualified"] = passes
-                comp["filter_reasons"] = reasons
-                print(f" {'QUALIFIED' if passes else 'filtered'}")
-            else:
-                print(" no data")
+        elif datasource == "rentcast" and api_key:
+            for comp, rec in to_fetch:
+                addr = comp["address"]
+                cache_key = addr.lower().strip()
+                print(f"  [{api_calls + 1}/{enrich_limit}] {addr}...", end="")
+                rc = fetch_rentcast(addr, "Medina", "NY", "14103", api_key)
+                api_calls += 1
+                time.sleep(0.3)
+                cache[cache_key] = rc
+                if rc:
+                    _apply_enrichment(comp, rc)
+                    print(f" {'QUALIFIED' if comp['nys_qualified'] else 'filtered'}")
+                else:
+                    print(" no data")
+                results.append(comp)
+            save_cache(cache)
 
-        results.append(comp)
+        # Comps beyond enrich_limit get no enrichment
+        for comp, _ in remaining:
+            results.append(comp)
+    else:
+        for comp, _ in needs_fetch:
+            results.append(comp)
 
-    save_cache(cache)
-    print(f"\nRentCast API calls used: {rentcast_calls}/{enrich_limit} (cache hits: {cache_hits})")
+    source_label = datasource.capitalize()
+    print(f"\n{source_label} API calls: {api_calls} | Cache hits: {cache_hits}")
     return results
 
 
@@ -779,18 +775,26 @@ def main():
     parser = argparse.ArgumentParser(description="Generate HTML inequality-of-assessment report")
     parser.add_argument("--year", default="2025", help="Roll year (default: 2025)")
     parser.add_argument("--limit", type=int, default=150, help="Max SODA records (default: 150)")
-    parser.add_argument("--enrich-limit", type=int, default=40, help="Max RentCast calls (default: 40)")
+    parser.add_argument("--enrich-limit", type=int, default=40, help="Max enrichment lookups (default: 40)")
     parser.add_argument("--output", "-o", default=None, help="Output filename")
     parser.add_argument("--open", action="store_true", help="Open in browser")
-    parser.add_argument("--skip-rentcast", action="store_true", help="Skip RentCast (SODA only)")
+    parser.add_argument("--datasource", choices=["beacon", "rentcast", "cache"],
+                        default="beacon",
+                        help="Enrichment source: beacon (default), rentcast, or cache-only")
     args = parser.parse_args()
 
     print(f"Fetching class {SUBJECT['property_class']}+240 comps from NYS roll ({args.year})...")
     soda_comps = find_soda_comps(SUBJECT["property_class"], SUBJECT["assessment_total"], args.year, args.limit)
     print(f"Found {len(soda_comps)} in SODA.\n")
 
-    api_key = None if args.skip_rentcast else load_rentcast_key()
-    comps = build_comp_data(soda_comps, api_key, args.enrich_limit)
+    api_key = None
+    enrich_limit = args.enrich_limit
+    if args.datasource == "rentcast":
+        api_key = load_rentcast_key()
+    elif args.datasource == "cache":
+        enrich_limit = 0
+
+    comps = build_comp_data(soda_comps, api_key, enrich_limit, datasource=args.datasource)
 
     html = generate_html(comps, args.year)
 

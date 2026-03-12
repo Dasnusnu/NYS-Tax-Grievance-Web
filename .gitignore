@@ -1,5 +1,38 @@
+# Secrets & personal config
 .env
+subject.json
+
+# Generated reports & cache
+report_*.html
+rentcast_cache.json
+
+# Python
 __pycache__/
 *.pyc
+.venv/
+
+# Virtualenvs (scraper subfolder)
+beacon_scraper/.scrapper/
+
+# Large binaries & downloads
+beacon_scraper/google-chrome-stable_current_amd64.deb
+downloaded_files/
+
+# Debug artifacts
+debug_*.html
+debug_*.png
+
+# Windows/WSL metadata
+*.Zone.Identifier
+
+# IDE / tooling
 .claude/
-report_*.html
+
+# AI context files
+GEMINI.md
+GEMINI_BEACON.md
+CLAUDE.md
+beacon_scraper/GEMINI_BEACON.md
+
+# Debug artifacts
+beacon_scraper/search_page.html
