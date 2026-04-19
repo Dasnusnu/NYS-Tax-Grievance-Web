@@ -50,8 +50,7 @@ This folder stores the Beacon cache so repeat lookups are fast. It persists acro
 ```yaml
 services:
   taxweb:
-    build: .
-    image: taxweb:latest
+    image: kagzaz/taxweb:latest
     container_name: taxweb
     restart: unless-stopped
     ports:
@@ -107,7 +106,7 @@ docker logs taxweb
 **Update the image** when a new version is published:
 ```bash
 docker-compose pull
-docker-compose up -d --force-recreate
+docker-compose up -d
 ```
 
 **Autostart:** The container has `restart: unless-stopped` so it starts automatically when Unraid boots.
