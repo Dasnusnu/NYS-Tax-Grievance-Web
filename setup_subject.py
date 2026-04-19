@@ -23,7 +23,7 @@ SODA_BASE_URL = "https://data.ny.gov/resource/7vem-aaz7.json"
 SUBJECT_FILE = Path(__file__).parent / "subject.json"
 
 
-def fetch_soda_record(sbl: str, roll_year: str) -> dict:
+def fetch_soda_record(sbl: str, roll_year: str, municipality_code: str | None = None) -> dict:
     where = f"print_key_code='{sbl}' AND roll_year='{roll_year}'"
     if municipality_code:
         where += f" AND municipality_code='{municipality_code}'"
@@ -53,7 +53,7 @@ def fetch_beacon_record(sbl: str) -> dict:
 
 def build_subject(sbl: str, roll_year: str, municipality_code: str | None = None) -> dict:
     print(f"[1/2] Fetching assessment data from NYS SODA (year={roll_year})...")
-    rec = fetch_soda_record(sbl, roll_year)
+    rec = fetch_soda_record(sbl, roll_year, municipality_code)
     if not rec:
         print(f"[ERROR] No SODA record found for SBL '{sbl}' in roll year {roll_year}.")
         print("        Check the SBL format (e.g. '57.-1-80') and year.")
