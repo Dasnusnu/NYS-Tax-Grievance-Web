@@ -19,6 +19,10 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Pre-install ChromeDriver so appuser doesn't need write access to site-packages at runtime
+RUN seleniumbase install chromedriver && \
+    chmod -R a+rw /usr/local/lib/python3.11/site-packages/seleniumbase/drivers/
+
 COPY . .
 
 # Cache and reports are stored in a volume-mounted directory
@@ -30,8 +34,6 @@ ENV PORT=8765
 
 EXPOSE 8765
 
-# Run as non-root
-RUN useradd -m -u 1000 appuser && chown -R appuser /app /data
-USER appuser
+RUN mkdir -p /data /tmp/reports
 
 CMD ["python", "app.py"]
