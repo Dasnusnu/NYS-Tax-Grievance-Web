@@ -1,7 +1,6 @@
 services:
   taxweb:
-    build: .
-    image: taxweb:latest
+    image: kagzaz/taxweb:latest
     container_name: taxweb
     restart: unless-stopped
     ports:

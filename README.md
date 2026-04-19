@@ -69,19 +69,13 @@ services:
 > **Port:** Change `8765` on the left if that port is already in use.
 > **PUID/PGID:** Match your Unraid user (usually `99`/`100` for `nobody`/`users`, or check with `id nobody`).
 
-### Step 3 — Build and start
-
-If building from source (cloned from Forgejo):
+### Step 3 — Start the container
 
 ```bash
-cd /path/to/taxweb
-docker build -t taxweb:latest .
 docker-compose up -d
 ```
 
-Or from the Compose Manager UI, click **Build** then **Start**.
-
-> ⚠️ First build downloads Google Chrome (~500 MB) and all Python dependencies. Expect 5–10 minutes. Subsequent starts are instant.
+Or from the Compose Manager UI, click **Start**. Docker will pull `kagzaz/taxweb:latest` from Docker Hub automatically on first run (~1.5 GB download).
 
 ### Step 4 — Access the app
 
@@ -110,9 +104,9 @@ docker logs taxweb
 
 **Pre-load the cache** by copying an existing `rentcast_cache.json` into `/mnt/user/appdata/taxweb/` before starting — this makes the first run fast for cached properties.
 
-**Update the image** after pulling new code:
+**Update the image** when a new version is published:
 ```bash
-docker build -t taxweb:latest .
+docker-compose pull
 docker-compose up -d --force-recreate
 ```
 
