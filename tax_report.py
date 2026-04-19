@@ -130,13 +130,13 @@ def is_nys_comparable(comp_sqft, comp_year, comp_acres, subject):
     yr_tol = COMP_TOLERANCES["year_built_range"]
     acre_tol = COMP_TOLERANCES["acreage_town"]
 
-    if comp_sqft is not None:
+    if comp_sqft is not None and s_sqft is not None:
         if not (s_sqft * (1 - sqft_tol) <= comp_sqft <= s_sqft * (1 + sqft_tol)):
             reasons.append(f"sqft {comp_sqft:.0f} outside &plusmn;{sqft_tol:.0%} of {s_sqft}")
-    if comp_year is not None:
+    if comp_year is not None and s_year is not None:
         if not (s_year - yr_tol <= comp_year <= s_year + yr_tol):
             reasons.append(f"year {comp_year} outside &plusmn;{yr_tol}yr of {s_year}")
-    if comp_acres is not None:
+    if comp_acres is not None and s_acres is not None:
         if abs(comp_acres - s_acres) > acre_tol:
             reasons.append(f"acres {comp_acres:.2f} outside &plusmn;{acre_tol} of {s_acres:.2f}")
     return (len(reasons) == 0, reasons)
@@ -167,6 +167,11 @@ def _apply_enrichment(comp: dict, rc: dict):
     comp["acres"] = rc.get("lotSize", 0) / 43560 if rc.get("lotSize") else None
     comp["bedrooms"] = rc.get("bedrooms")
     comp["bathrooms"] = rc.get("bathrooms")
+    # Store Beacon 2026 proposed for display only; ratio uses SODA assessed/market
+    if rc.get("assessedTotal"):
+        comp["proposed_assessed"] = float(rc["assessedTotal"])
+    comp["last_sale_date"] = rc.get("lastSaleDate")
+    comp["last_sale_price"] = rc.get("lastSalePrice")
     passes, reasons = is_nys_comparable(comp["sqft"], comp["year_built"], comp["acres"], SUBJECT)
     comp["nys_qualified"] = passes
     comp["filter_reasons"] = reasons
@@ -273,7 +278,6 @@ def generate_html(comps: list[dict], roll_year: str) -> str:
     s = SUBJECT
     s_ratio = calc_ratio(s["assessment_total"], s["full_market_value"])
     eq_rate = s["equalization_rate"]
-    requested = s["full_market_value"] * eq_rate
 
     qualified = [c for c in comps if c["nys_qualified"]]
     all_enriched = [c for c in comps if c["enriched"]]
@@ -282,6 +286,40 @@ def generate_html(comps: list[dict], roll_year: str) -> str:
     lower_count = sum(1 for c in qualified if c["ratio"] < s_ratio)
     avg_ratio = sum(c["ratio"] for c in qualified) / len(qualified) if qualified else 0
     lower_pct = (lower_count / len(qualified) * 100) if qualified else 0
+
+    # Requested assessment = market value × median comp ratio (inequality basis)
+    requested = s["full_market_value"] * avg_ratio
+
+    # Recent arm's-length sales (2020+, price >= $5,000)
+    def _sale_sort_key(c):
+        d = c.get("last_sale_date") or ""
+        if not d: return ""
+        parts = d.split("/")
+        return parts[2] + parts[0].zfill(2) + parts[1].zfill(2)
+
+    recent_sales = sorted(
+        [c for c in comps
+         if c.get("last_sale_date") and c.get("last_sale_price", 0) >= 5000
+         and int(c["last_sale_date"].split("/")[2]) >= 2020],
+        key=_sale_sort_key, reverse=True
+    )
+
+    sales_rows = ""
+    for i, c in enumerate(recent_sales, 1):
+        prop = c.get("proposed_assessed")
+        vs_sale = (prop / c["last_sale_price"] * 100) if prop and c["last_sale_price"] else None
+        vs_cell = f"{vs_sale:.0f}%" if vs_sale else "—"
+        vs_color = "color:#c00;font-weight:700" if vs_sale and vs_sale > 100 else "color:#276749;font-weight:700"
+        sales_rows += f"""
+        <tr>
+            <td class="num">{i}</td>
+            <td class="sbl">{c['sbl']}</td>
+            <td>{c['address']}</td>
+            <td class="center">{c['last_sale_date']}</td>
+            <td class="money">{money(c['last_sale_price'])}</td>
+            <td class="money">{money(prop) if prop else '—'}</td>
+            <td class="center" style="{vs_color}">{vs_cell}</td>
+        </tr>"""
 
     # Build qualified comps table
     qual_rows = ""
@@ -303,6 +341,8 @@ def generate_html(comps: list[dict], roll_year: str) -> str:
             <td class="center">{ac_s}</td>
             <td class="center">{bed_s}/{bath_s}</td>
             <td class="money">{money(c['assessed'])}</td>
+            <td class="money">{money(c.get('proposed_assessed')) if c.get('proposed_assessed') else '—'}</td>
+            <td class="ratio" style="{'color:#c00;font-weight:700' if c.get('proposed_assessed') and c['assessed'] and (c['proposed_assessed']-c['assessed'])/c['assessed']*100 > 20 else ''}">{f"+{(c['proposed_assessed']-c['assessed'])/c['assessed']*100:.1f}%" if c.get('proposed_assessed') and c['assessed'] else '—'}</td>
             <td class="money">{money(c['market'])}</td>
             <td class="ratio">{pct(c['ratio'])}</td>
             <td class="center">{flag}</td>
@@ -354,9 +394,9 @@ def generate_html(comps: list[dict], roll_year: str) -> str:
         --gray-50: #f7fafc;
         --gray-100: #edf2f7;
         --gray-200: #e2e8f0;
-        --gray-400: #a0aec0;
-        --gray-600: #718096;
-        --gray-800: #2d3748;
+        --gray-400: #000000;
+        --gray-600: #000000;
+        --gray-800: #000000;
     }}
     * {{ margin: 0; padding: 0; box-sizing: border-box; }}
     body {{
@@ -526,13 +566,20 @@ def generate_html(comps: list[dict], roll_year: str) -> str:
 
     /* Print */
     @media print {{
-        body {{ background: white; }}
+        body {{ background: white; color: #000 !important; }}
         .container {{ padding: 10px; max-width: 100%; }}
-        .header {{ border-radius: 0; padding: 20px; }}
-        .card, .stat, .table-card {{ box-shadow: none; break-inside: avoid; }}
+        .header {{ border-radius: 0; padding: 20px; background: #1a365d !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
+        .card, .stat, .table-card {{ box-shadow: none; break-inside: avoid; border: 1px solid #999 !important; }}
+        .card .row .label, td.num, td.reasons, .stat .desc, .footer {{
+            color: #000 !important;
+        }}
+        tbody td, thead th {{ color: #000 !important; }}
         tbody tr.lower {{ background: #ffe0e0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
-        thead th {{ background: #eee !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
+        thead th {{ background: #ccc !important; color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
+        .pill {{ background: #ddd !important; color: #000 !important; border: 1px solid #999 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
+        .flag {{ background: #c00 !important; color: white !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
         .criteria {{ break-inside: avoid; }}
+        a {{ color: #000 !important; text-decoration: none; }}
     }}
 </style>
 </head>
@@ -575,7 +622,7 @@ def generate_html(comps: list[dict], roll_year: str) -> str:
             </div>
             <div class="row">
                 <span class="label">Living Area</span>
-                <span class="value">{s['living_area_sqft']:,} sq ft</span>
+                <span class="value">{f"{s['living_area_sqft']:,} sq ft" if s['living_area_sqft'] is not None else "—"}</span>
             </div>
             <div class="row">
                 <span class="label">Year Built</span>
@@ -583,7 +630,7 @@ def generate_html(comps: list[dict], roll_year: str) -> str:
             </div>
             <div class="row">
                 <span class="label">Acreage</span>
-                <span class="value">{s['acreage']} acres</span>
+                <span class="value">{f"{s['acreage']} acres" if s['acreage'] is not None else "—"}</span>
             </div>
             <div class="row">
                 <span class="label">Bed / Bath / Stories</span>
@@ -687,9 +734,9 @@ def generate_html(comps: list[dict], roll_year: str) -> str:
         <h3>Comparable Selection Criteria (Loosened for Rural Market)</h3>
         <div class="pills">
             <span class="pill">Class: {s['property_class']} + 240</span>
-            <span class="pill">Sq Ft: &plusmn;{sqft_tol:.0%} ({int(s['living_area_sqft']*(1-sqft_tol)):,} &ndash; {int(s['living_area_sqft']*(1+sqft_tol)):,})</span>
-            <span class="pill">Year: &plusmn;{yr_tol}yr ({s['year_built']-yr_tol} &ndash; {s['year_built']+yr_tol})</span>
-            <span class="pill">Acres: &plusmn;{acre_tol} ({max(0,s['acreage']-acre_tol):.2f} &ndash; {s['acreage']+acre_tol:.2f})</span>
+            {f'<span class="pill">Sq Ft: &plusmn;{sqft_tol:.0%} ({int(s["living_area_sqft"]*(1-sqft_tol)):,} &ndash; {int(s["living_area_sqft"]*(1+sqft_tol)):,})</span>' if s['living_area_sqft'] is not None else '<span class="pill">Sq Ft: any (unknown)</span>'}
+            {f'<span class="pill">Year: &plusmn;{yr_tol}yr ({s["year_built"]-yr_tol} &ndash; {s["year_built"]+yr_tol})</span>' if s['year_built'] is not None else '<span class="pill">Year: any (unknown)</span>'}
+            {f'<span class="pill">Acres: &plusmn;{acre_tol} ({max(0,s["acreage"]-acre_tol):.2f} &ndash; {s["acreage"]+acre_tol:.2f})</span>' if s['acreage'] is not None else '<span class="pill">Acres: any (unknown)</span>'}
             <span class="pill">Value Range: {money(s['assessment_total']*0.3)} &ndash; {money(s['assessment_total']*2.0)}</span>
         </div>
     </div>
@@ -707,7 +754,9 @@ def generate_html(comps: list[dict], roll_year: str) -> str:
                     <th class="center">Year</th>
                     <th class="center">Acres</th>
                     <th class="center">Bed/Bath</th>
-                    <th class="money">Assessed</th>
+                    <th class="money">2025 Assessed</th>
+                    <th class="money">2026 Proposed</th>
+                    <th class="ratio">% Change</th>
                     <th class="money">Market</th>
                     <th class="ratio">Ratio</th>
                     <th class="center">vs Subject</th>
@@ -738,6 +787,28 @@ def generate_html(comps: list[dict], roll_year: str) -> str:
             </thead>
             <tbody>
                 {filtered_rows if filtered_rows else '<tr><td colspan="9" style="text-align:center; color: var(--gray-400); padding: 20px;">None</td></tr>'}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Recent Sales -->
+    <div class="table-card" style="margin-top:24px;">
+        <h2 style="font-size:16px;font-weight:700;margin-bottom:4px;">Recent Arm's-Length Sales (2020–Present)</h2>
+        <p style="font-size:12px;color:#000;margin-bottom:12px;">{len(recent_sales)} comparable properties with verified market sales &ge;$5,000 &mdash; excludes estate transfers and $0/$1 conveyances. <strong>Proposed % of Sale</strong> over 100% indicates the 2026 proposed assessment exceeds the actual sale price.</p>
+        <table>
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>SBL</th>
+                    <th>Address</th>
+                    <th class="center">Sale Date</th>
+                    <th class="money">Sale Price</th>
+                    <th class="money">2026 Proposed</th>
+                    <th class="center">Proposed % of Sale</th>
+                </tr>
+            </thead>
+            <tbody>
+                {sales_rows if sales_rows else '<tr><td colspan="7" style="text-align:center;padding:20px;">No recent sales found</td></tr>'}
             </tbody>
         </table>
     </div>

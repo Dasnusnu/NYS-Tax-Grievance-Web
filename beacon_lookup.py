@@ -13,6 +13,7 @@ Output format matches the RentCast cache schema:
 
 import time
 import json
+import re
 from pathlib import Path
 from typing import Optional
 
@@ -45,6 +46,25 @@ def _get_first(d, *keys):
     return None
 
 
+def _extract_latest_sale(raw: dict) -> dict:
+    """Find the most recent sale from the Beacon history table (keys are MM/DD/YYYY dates)."""
+    date_pattern = re.compile(r'^\d{1,2}/\d{1,2}/\d{4}$')
+    sales = []
+    for key, val in raw.items():
+        if date_pattern.match(key) and val.startswith("$"):
+            try:
+                m, d, y = key.split("/")
+                sales.append((int(y), int(m), int(d), key, val))
+            except:
+                pass
+    if not sales:
+        return {"lastSaleDate": None, "lastSalePrice": None}
+    sales.sort(reverse=True)
+    _, _, _, date_str, price_str = sales[0]
+    price = _clean_int(price_str.replace("$", "").replace(",", ""))
+    return {"lastSaleDate": date_str, "lastSalePrice": price}
+
+
 def _extract_data(sb) -> Optional[dict]:
     """Extract building characteristics from the current detail page."""
     raw = sb.execute_script("""
@@ -72,6 +92,18 @@ def _extract_data(sb) -> Optional[dict]:
             "Number of Bedrooms", "Bedrooms")),
         "bathrooms": _clean_int(_get_first(raw,
             "Number of Full Baths", "Full Baths")),
+        "acreage": _clean_float((_get_first(raw,
+            "Total Acreage/Size", "Acreage", "Lot Size") or "").split()[0] or None),
+        "condition": _get_first(raw, "Overall Condition"),
+        "style": _get_first(raw, "Building Style"),
+        "stories": _clean_float(_get_first(raw, "Number of Stories")),
+        # Taxable values table — prefer County, fall back to Municipality
+        "assessedTotal": _clean_int((_get_first(raw,
+            "County Taxable", "Municipality Taxable") or "").replace("$", "").replace(",", "") or None),
+        "assessedLand": _clean_int((_get_first(raw,
+            "County Land", "Municipality Land") or "").replace("$", "").replace(",", "") or None),
+        # Most recent sale from history table (keys are dates like "1/29/2015")
+        **_extract_latest_sale(raw),
     }
 
     acreage_raw = _get_first(raw, "Total Acreage/Size", "Acreage", "Lot Size")

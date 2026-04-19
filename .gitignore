@@ -4,12 +4,17 @@ subject.json
 
 # Generated reports & cache
 report_*.html
+assessment_increase.html
+assessment_increases.html
+market_value_analysis.html
 rentcast_cache.json
+rentcast_cache.json.bak*
 
 # Python
 __pycache__/
 *.pyc
 .venv/
+.venv2/
 
 # Virtualenvs (scraper subfolder)
 beacon_scraper/.scrapper/
