@@ -7,8 +7,14 @@ report_*.html
 assessment_increase.html
 assessment_increases.html
 market_value_analysis.html
+increase_*.html
+increases_*.html
+market_*.html
 rentcast_cache.json
 rentcast_cache.json.bak*
+
+# Docker build artifacts
+*.pdf
 
 # Python
 __pycache__/

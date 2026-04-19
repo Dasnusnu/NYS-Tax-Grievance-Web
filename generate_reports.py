@@ -975,6 +975,79 @@ def gen_page3(comps: list[dict]) -> str:
 </html>"""
 
 
+# ── LIBRARY API (used by web worker) ──────────────────────────────────────────
+
+def _set_subject(subject: dict):
+    global SUBJECT
+    SUBJECT = subject
+    tr.SUBJECT = subject
+    tr.MUNICIPALITY_CODE = subject.get("municipality_code", "")
+
+
+def enrich_subject(subject: dict, cache: dict) -> tuple[dict, dict]:
+    """Fetch Beacon data for subject property; populate building details + 2026 proposed."""
+    import beacon_lookup
+    data = beacon_lookup.lookup_single(subject["sbl"])
+    if data:
+        addr_key = (
+            f"{subject.get('address', '')} {subject.get('city', '')} "
+            f"{subject.get('state', 'NY')} {subject.get('zip', '')}".lower().strip()
+        )
+        cache[addr_key] = data
+        if not subject.get("living_area_sqft"):
+            subject["living_area_sqft"] = data.get("squareFootage")
+        if not subject.get("year_built"):
+            subject["year_built"] = data.get("yearBuilt")
+        if not subject.get("bedrooms"):
+            subject["bedrooms"] = data.get("bedrooms")
+        if not subject.get("full_baths"):
+            subject["full_baths"] = data.get("bathrooms")
+        if not subject.get("acreage") and data.get("acreage"):
+            subject["acreage"] = data["acreage"]
+        subject["condition"] = subject.get("condition") or data.get("condition", "")
+        subject["style"] = subject.get("style") or data.get("style", "")
+        if data.get("assessedTotal"):
+            subject["assessment_total"] = float(data["assessedTotal"])
+    return subject, cache
+
+
+def build_comps(
+    subject: dict,
+    cache: dict,
+    roll_year: str = "2025",
+    soda_limit: int = 200,
+    enrich_limit: int = 60,
+) -> list[dict]:
+    """Fetch SODA comps and enrich via Beacon. Cache is updated in place."""
+    _set_subject(subject)
+    soda_comps = tr.find_soda_comps(
+        subject["property_class"],
+        subject["assessment_total"],
+        roll_year,
+        soda_limit,
+    )
+    return tr.build_comp_data(soda_comps, None, enrich_limit, datasource="beacon")
+
+
+def generate_html_reports(
+    subject: dict, comps: list[dict], output_dir: Path, prefix: str
+) -> dict[str, Path]:
+    """Generate the 3 HTML reports into output_dir. Returns {key: Path}."""
+    _set_subject(subject)
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    files = {}
+    for key, html, fname in [
+        ("increase",  gen_page1(comps), f"increase_{prefix}.html"),
+        ("increases", gen_page2(comps), f"increases_{prefix}.html"),
+        ("market",    gen_page3(comps), f"market_{prefix}.html"),
+    ]:
+        p = output_dir / fname
+        p.write_text(html, encoding="utf-8")
+        files[key] = p
+    return files
+
+
 # ── MAIN ──────────────────────────────────────────────────────────────────────
 
 def main():

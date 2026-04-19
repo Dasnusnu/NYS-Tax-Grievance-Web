@@ -1,0 +1,16 @@
+services:
+  taxweb:
+    build: .
+    image: taxweb:latest
+    container_name: taxweb
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    volumes:
+      - /mnt/user/appdata/taxweb:/data   # Unraid appdata path — adjust if needed
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - PORT=8765
+      - CACHE_FILE=/data/rentcast_cache.json
+      - OUTPUT_DIR=/tmp/reports

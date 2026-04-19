@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NYS Tax Grievance Report Generator</title>
+<style>
+  :root {
+    --blue: #1a365d;
+    --blue-light: #2c5282;
+    --accent: #c8960c;
+    --red: #b91c1c;
+    --green: #166534;
+    --bg: #f7fafc;
+    --card-bg: #fff;
+    --border: #cbd5e0;
+    --text: #1a202c;
+    --muted: #718096;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+  }
+  header {
+    background: linear-gradient(135deg, var(--blue) 0%, var(--blue-light) 100%);
+    color: white; padding: 32px 24px; text-align: center;
+  }
+  header h1 { font-size: 26px; font-weight: 800; margin-bottom: 6px; }
+  header p { font-size: 14px; opacity: .8; }
+  .main { max-width: 560px; margin: 40px auto; padding: 0 16px 60px; }
+
+  /* ── Form card ── */
+  .card {
+    background: var(--card-bg); border: 1px solid var(--border);
+    border-radius: 12px; padding: 32px; margin-bottom: 24px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.06);
+  }
+  .card h2 { font-size: 17px; font-weight: 700; margin-bottom: 20px; color: var(--blue); }
+  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--text); }
+  .hint { font-size: 11px; color: var(--muted); margin-top: -4px; margin-bottom: 10px; }
+  input[type="text"] {
+    width: 100%; padding: 10px 14px; border: 1px solid var(--border); border-radius: 6px;
+    font-size: 15px; font-family: 'JetBrains Mono', 'Courier New', monospace;
+    margin-bottom: 18px; color: var(--text); background: #fff;
+    transition: border-color .15s;
+  }
+  input[type="text"]:focus { outline: none; border-color: var(--blue-light); box-shadow: 0 0 0 3px rgba(44,82,130,.15); }
+  button#generate-btn {
+    width: 100%; padding: 14px; background: var(--blue); color: white;
+    border: none; border-radius: 8px; font-size: 16px; font-weight: 700;
+    cursor: pointer; transition: background .2s;
+  }
+  button#generate-btn:hover { background: var(--blue-light); }
+  button#generate-btn:disabled { background: #a0aec0; cursor: not-allowed; }
+
+  /* ── Progress ── */
+  #progress-card { display: none; }
+  .progress-bar-wrap {
+    background: #e2e8f0; border-radius: 999px; height: 10px; overflow: hidden; margin: 14px 0 8px;
+  }
+  .progress-bar {
+    height: 100%; background: linear-gradient(90deg, var(--blue) 0%, var(--accent) 100%);
+    border-radius: 999px; width: 0%; transition: width .4s ease;
+  }
+  #progress-message { font-size: 13px; color: var(--muted); min-height: 18px; }
+  #progress-pct { font-size: 12px; font-weight: 700; color: var(--blue); float: right; }
+
+  /* ── Downloads ── */
+  #download-card { display: none; }
+  .dl-grid { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 8px; }
+  .dl-btn {
+    display: flex; align-items: center; gap: 14px;
+    padding: 16px 18px; border: 1px solid var(--border); border-radius: 8px;
+    background: #f8fafc; text-decoration: none; color: var(--text);
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .dl-btn:hover { border-color: var(--blue); box-shadow: 0 2px 8px rgba(26,54,93,.12); }
+  .dl-icon {
+    width: 40px; height: 40px; border-radius: 8px; background: var(--blue);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .dl-icon svg { width: 20px; height: 20px; fill: white; }
+  .dl-label { font-weight: 700; font-size: 14px; }
+  .dl-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  /* ── Error ── */
+  #error-card { display: none; }
+  .error-box {
+    background: #fff5f5; border: 1px solid #fed7d7; border-radius: 8px;
+    padding: 16px 18px; font-size: 13px; color: var(--red);
+    white-space: pre-wrap; word-break: break-word;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>NYS Tax Grievance Reports</h1>
+  <p>Enter your parcel ID and municipality — reports download as PDF</p>
+</header>
+
+<div class="main">
+
+  <!-- Form -->
+  <div class="card" id="form-card">
+    <h2>Property Details</h2>
+
+    <label for="sbl">SBL / Print Key</label>
+    <div class="hint">From your assessment notice. E.g.&nbsp; <code>57.-1-80</code> &nbsp;or&nbsp; <code>69.18-1-32</code></div>
+    <input type="text" id="sbl" placeholder="57.-1-80" autocomplete="off" spellcheck="false">
+
+    <label for="muni">Municipality Code (SWIS)</label>
+    <div class="hint">6-digit code from your tax bill. E.g.&nbsp; <code>343400</code>&nbsp; for Town of Ridgeway</div>
+    <input type="text" id="muni" placeholder="343400" autocomplete="off" spellcheck="false">
+
+    <button id="generate-btn" onclick="startGenerate()">Generate Reports</button>
+  </div>
+
+  <!-- Progress -->
+  <div class="card" id="progress-card">
+    <h2>Generating Reports&hellip;</h2>
+    <span id="progress-pct">0%</span>
+    <div class="progress-bar-wrap">
+      <div class="progress-bar" id="progress-bar"></div>
+    </div>
+    <div id="progress-message">Starting…</div>
+    <p style="font-size:11px;color:var(--muted);margin-top:14px;">
+      Beacon scraping takes 2–5 minutes. This page polls automatically.
+    </p>
+  </div>
+
+  <!-- Downloads -->
+  <div class="card" id="download-card">
+    <h2>&#10003;&nbsp; Reports Ready</h2>
+    <div class="dl-grid" id="dl-grid"></div>
+  </div>
+
+  <!-- Error -->
+  <div class="card" id="error-card">
+    <h2 style="color:var(--red)">Something went wrong</h2>
+    <div class="error-box" id="error-msg"></div>
+    <button onclick="reset()" style="margin-top:16px;padding:10px 20px;background:var(--blue);color:white;border:none;border-radius:6px;cursor:pointer;font-size:14px;">Try again</button>
+  </div>
+
+</div>
+
+<script>
+  let pollInterval = null;
+  let currentJobId = null;
+
+  const REPORTS = [
+    {
+      key: 'increase',
+      label: 'Assessment Increase Summary',
+      sub: 'Your 2025 → 2026 increase in dollar & percent',
+    },
+    {
+      key: 'increases',
+      label: 'Comparable Properties Comparison',
+      sub: 'Your increase vs. every comparable property',
+    },
+    {
+      key: 'market',
+      label: 'Market Value Analysis',
+      sub: 'Overvaluation evidence for RP-524 Part 3',
+    },
+  ];
+
+  function show(id) {
+    ['form-card', 'progress-card', 'download-card', 'error-card'].forEach(c => {
+      document.getElementById(c).style.display = c === id ? 'block' : 'none';
+    });
+  }
+
+  function reset() {
+    if (pollInterval) clearInterval(pollInterval);
+    currentJobId = null;
+    document.getElementById('generate-btn').disabled = false;
+    show('form-card');
+  }
+
+  async function startGenerate() {
+    const sbl = document.getElementById('sbl').value.trim();
+    const muni = document.getElementById('muni').value.trim();
+    if (!sbl || !muni) { alert('Please enter both SBL and municipality code.'); return; }
+
+    document.getElementById('generate-btn').disabled = true;
+    show('progress-card');
+    setProgress(0, 'Submitting request…');
+
+    try {
+      const res = await fetch('/api/generate', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({sbl, municipality_code: muni}),
+      });
+      const data = await res.json();
+      if (!res.ok) { showError(data.error || 'Server error'); return; }
+      currentJobId = data.job_id;
+      pollInterval = setInterval(poll, 3000);
+      poll();
+    } catch (e) {
+      showError(String(e));
+    }
+  }
+
+  async function poll() {
+    if (!currentJobId) return;
+    try {
+      const res = await fetch(`/api/status/${currentJobId}`);
+      const job = await res.json();
+      if (job.status === 'running' || job.status === 'queued') {
+        setProgress(job.progress || 0, job.message || '…');
+      } else if (job.status === 'done') {
+        clearInterval(pollInterval);
+        setProgress(100, 'Done!');
+        setTimeout(() => showDownloads(job.files), 400);
+      } else if (job.status === 'error') {
+        clearInterval(pollInterval);
+        showError(job.message || 'Unknown error');
+      }
+    } catch (e) {
+      // network blip — keep polling
+    }
+  }
+
+  function setProgress(pct, msg) {
+    document.getElementById('progress-bar').style.width = pct + '%';
+    document.getElementById('progress-pct').textContent = pct + '%';
+    document.getElementById('progress-message').textContent = msg;
+  }
+
+  function showDownloads(files) {
+    const grid = document.getElementById('dl-grid');
+    grid.innerHTML = '';
+    REPORTS.forEach(r => {
+      if (!files[r.key]) return;
+      const a = document.createElement('a');
+      a.href = `/api/download/${currentJobId}/${r.key}`;
+      a.className = 'dl-btn';
+      a.innerHTML = `
+        <div class="dl-icon">
+          <svg viewBox="0 0 24 24"><path d="M12 16l-5-5h3V4h4v7h3l-5 5zm-7 3h14v2H5v-2z"/></svg>
+        </div>
+        <div>
+          <div class="dl-label">${r.label}</div>
+          <div class="dl-sub">${r.sub}</div>
+        </div>`;
+      grid.appendChild(a);
+    });
+    const again = document.createElement('button');
+    again.textContent = 'Generate for another property';
+    again.style.cssText = 'margin-top:8px;padding:10px;width:100%;background:none;border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:13px;color:var(--muted);';
+    again.onclick = reset;
+    grid.appendChild(again);
+    show('download-card');
+  }
+
+  function showError(msg) {
+    document.getElementById('error-msg').textContent = msg;
+    document.getElementById('generate-btn').disabled = false;
+    show('error-card');
+  }
+</script>
+</body>
+</html>

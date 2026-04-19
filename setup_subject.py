@@ -24,10 +24,10 @@ SUBJECT_FILE = Path(__file__).parent / "subject.json"
 
 
 def fetch_soda_record(sbl: str, roll_year: str) -> dict:
-    query = urllib.parse.urlencode({
-        "$where": f"print_key_code='{sbl}' AND roll_year='{roll_year}'",
-        "$limit": "1",
-    }, quote_via=urllib.parse.quote)
+    where = f"print_key_code='{sbl}' AND roll_year='{roll_year}'"
+    if municipality_code:
+        where += f" AND municipality_code='{municipality_code}'"
+    query = urllib.parse.urlencode({"$where": where, "$limit": "1"}, quote_via=urllib.parse.quote)
     url = f"{SODA_BASE_URL}?{query}"
     req = urllib.request.Request(url)
     req.add_header("Accept", "application/json")
@@ -51,7 +51,7 @@ def fetch_beacon_record(sbl: str) -> dict:
     return data or {}
 
 
-def build_subject(sbl: str, roll_year: str) -> dict:
+def build_subject(sbl: str, roll_year: str, municipality_code: str | None = None) -> dict:
     print(f"[1/2] Fetching assessment data from NYS SODA (year={roll_year})...")
     rec = fetch_soda_record(sbl, roll_year)
     if not rec:
