@@ -32,6 +32,9 @@ def generate():
     data = request.get_json(force=True)
     sbl = (data.get("sbl") or "").strip()
     municipality_code = (data.get("municipality_code") or "").strip()
+    roll_year = (data.get("roll_year") or "2025").strip()
+    if roll_year not in {"2025", "2026"}:
+        roll_year = "2025"
 
     if not sbl or not municipality_code:
         return jsonify({"error": "SBL and municipality code are required."}), 400
@@ -42,7 +45,7 @@ def generate():
 
     t = threading.Thread(
         target=worker.run_job,
-        args=(job_id, sbl, municipality_code, CACHE_FILE, OUTPUT_DIR, JOBS, JOBS_LOCK),
+        args=(job_id, sbl, municipality_code, roll_year, CACHE_FILE, OUTPUT_DIR, JOBS, JOBS_LOCK),
         daemon=True,
     )
     t.start()

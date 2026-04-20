@@ -114,6 +114,13 @@
     <div class="hint">6-digit code from your tax bill. E.g.&nbsp; <code>343400</code>&nbsp; for Town of Ridgeway</div>
     <input type="text" id="muni" placeholder="343400" autocomplete="off" spellcheck="false">
 
+    <label for="roll-year">Assessment Roll Year</label>
+    <div class="hint">Use 2025 until May 1 tentative roll; switch to 2026 after.</div>
+    <select id="roll-year" style="width:100%;padding:10px 14px;border:1px solid var(--border);border-radius:6px;font-size:15px;margin-bottom:18px;color:var(--text);background:#fff;">
+      <option value="2025" selected>2025 (current)</option>
+      <option value="2026">2026 (after May 1 tentative roll)</option>
+    </select>
+
     <button id="generate-btn" onclick="startGenerate()">Generate Reports</button>
   </div>
 
@@ -183,6 +190,7 @@
   async function startGenerate() {
     const sbl = document.getElementById('sbl').value.trim();
     const muni = document.getElementById('muni').value.trim();
+    const rollYear = document.getElementById('roll-year').value;
     if (!sbl || !muni) { alert('Please enter both SBL and municipality code.'); return; }
 
     document.getElementById('generate-btn').disabled = true;
@@ -193,7 +201,7 @@
       const res = await fetch('/api/generate', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({sbl, municipality_code: muni}),
+        body: JSON.stringify({sbl, municipality_code: muni, roll_year: rollYear}),
       });
       const data = await res.json();
       if (!res.ok) { showError(data.error || 'Server error'); return; }

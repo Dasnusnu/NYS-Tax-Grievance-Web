@@ -2,7 +2,6 @@
 """Background job runner: SODA lookup → Beacon scrape → HTML reports → PDFs."""
 
 import json
-import os
 import threading
 import traceback
 from pathlib import Path
@@ -25,13 +24,12 @@ def _update(jobs, lock, job_id, *, status=None, progress=None, message=None, fil
             job["files"].update(files)
 
 
-def run_job(job_id, sbl, municipality_code, cache_file, output_dir, jobs, lock):
+def run_job(job_id, sbl, municipality_code, roll_year, cache_file, output_dir, jobs, lock):
     try:
         up = lambda **kw: _update(jobs, lock, job_id, **kw)
 
         # ── 1. SODA lookup ──────────────────────────────────────────────────
         up(status="running", progress=5, message="Looking up property in NYS assessment roll…")
-        roll_year = os.environ.get("ROLL_YEAR", "2025")
         subject = setup_subject.build_subject(sbl, roll_year=roll_year, municipality_code=municipality_code)
         if not subject:
             up(status="error", message=f"SBL '{sbl}' not found in municipality {municipality_code}.")
