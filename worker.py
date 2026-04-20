@@ -2,6 +2,7 @@
 """Background job runner: SODA lookup → Beacon scrape → HTML reports → PDFs."""
 
 import json
+import os
 import threading
 import traceback
 from pathlib import Path
@@ -30,7 +31,8 @@ def run_job(job_id, sbl, municipality_code, cache_file, output_dir, jobs, lock):
 
         # ── 1. SODA lookup ──────────────────────────────────────────────────
         up(status="running", progress=5, message="Looking up property in NYS assessment roll…")
-        subject = setup_subject.build_subject(sbl, roll_year="2025", municipality_code=municipality_code)
+        roll_year = os.environ.get("ROLL_YEAR", "2025")
+        subject = setup_subject.build_subject(sbl, roll_year=roll_year, municipality_code=municipality_code)
         if not subject:
             up(status="error", message=f"SBL '{sbl}' not found in municipality {municipality_code}.")
             return
@@ -51,7 +53,7 @@ def run_job(job_id, sbl, municipality_code, cache_file, output_dir, jobs, lock):
         up(progress=45, message="Finding comparable properties…")
 
         # ── 3. Build comps ──────────────────────────────────────────────────
-        comps = generate_reports.build_comps(subject, cache)
+        comps = generate_reports.build_comps(subject, cache, roll_year=roll_year)
         cache_file.write_text(json.dumps(cache, indent=2))
 
         up(progress=70, message="Generating HTML reports…")

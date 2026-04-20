@@ -32,6 +32,7 @@ ENV CACHE_FILE=/data/rentcast_cache.json
 ENV OUTPUT_DIR=/tmp/reports
 ENV PORT=8765
 ENV UC_DRIVER_DIR=/tmp/sb_drivers
+ENV ROLL_YEAR=2025
 
 EXPOSE 8765
 
