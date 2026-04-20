@@ -21,6 +21,9 @@ CACHE_FILE = Path(os.environ.get("CACHE_FILE", "rentcast_cache.json"))
 OUTPUT_DIR = Path(os.environ.get("OUTPUT_DIR", "/tmp/reports"))
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
+# Cap concurrent Chrome sessions so two simultaneous users don't OOM the container
+CHROME_SEMAPHORE = threading.Semaphore(2)
+
 
 @app.route("/")
 def index():
@@ -45,7 +48,7 @@ def generate():
 
     t = threading.Thread(
         target=worker.run_job,
-        args=(job_id, sbl, municipality_code, roll_year, CACHE_FILE, OUTPUT_DIR, JOBS, JOBS_LOCK),
+        args=(job_id, sbl, municipality_code, roll_year, CACHE_FILE, OUTPUT_DIR, JOBS, JOBS_LOCK, CHROME_SEMAPHORE),
         daemon=True,
     )
     t.start()
