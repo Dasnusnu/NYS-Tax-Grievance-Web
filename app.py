@@ -59,10 +59,15 @@ def status(job_id):
     return jsonify(job)
 
 
+REPORT_FILENAMES = {
+    "increase":  "Assessment_Increase_Summary.pdf",
+    "increases": "Comparable_Properties_Comparison.pdf",
+    "market":    "Market_Value_Analysis.pdf",
+}
+
 @app.route("/api/download/<job_id>/<report>")
 def download(job_id, report):
-    allowed = {"increase", "increases", "market"}
-    if report not in allowed:
+    if report not in REPORT_FILENAMES:
         return jsonify({"error": "Unknown report"}), 400
 
     with JOBS_LOCK:
@@ -74,7 +79,7 @@ def download(job_id, report):
     if not path or not Path(path).exists():
         return jsonify({"error": "File not found"}), 404
 
-    return send_file(path, as_attachment=True, download_name=f"{report}.pdf")
+    return send_file(path, as_attachment=True, download_name=REPORT_FILENAMES[report])
 
 
 if __name__ == "__main__":

@@ -29,9 +29,9 @@ SUBJECT: dict = json.loads(_SUBJECT_FILE.read_text()) if _SUBJECT_FILE.exists() 
 MUNICIPALITY_CODE: str = SUBJECT.get("municipality_code", "343400")
 
 COMP_TOLERANCES = {
-    "sqft_pct": 0.40,
-    "year_built_range": 30,
-    "acreage_town": 3.0,
+    "sqft_pct": 0.55,
+    "year_built_range": 45,
+    "acreage_town": 5.0,
     "acreage_village": 1.0,
 }
 

@@ -19,9 +19,9 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Pre-install ChromeDriver so appuser doesn't need write access to site-packages at runtime
+# Pre-install ChromeDriver; redirect UC driver cache to /tmp so it's always writable
 RUN seleniumbase install chromedriver && \
-    chmod -R a+rw /usr/local/lib/python3.11/site-packages/seleniumbase/drivers/
+    chmod -R 777 /usr/local/lib/python3.11/site-packages/seleniumbase/drivers/
 
 COPY . .
 
@@ -31,6 +31,7 @@ RUN mkdir -p /data
 ENV CACHE_FILE=/data/rentcast_cache.json
 ENV OUTPUT_DIR=/tmp/reports
 ENV PORT=8765
+ENV UC_DRIVER_DIR=/tmp/sb_drivers
 
 EXPOSE 8765
 

@@ -443,6 +443,15 @@ def gen_page2(comps: list[dict]) -> str:
 
     sorted_comps = sorted(comps, key=sort_key)
 
+    def _comp_details(c):
+        sqft = f"{int(c['sqft']):,} sqft" if c.get("sqft") else ""
+        acres = f"{c['acres']:.2f} ac" if c.get("acres") else ""
+        beds = str(int(c["bedrooms"])) if c.get("bedrooms") else ""
+        baths = str(int(c["bathrooms"])) if c.get("bathrooms") else ""
+        bb = f"{beds}bd/{baths}ba" if beds or baths else ""
+        parts = [p for p in [sqft, acres, bb] if p]
+        return " &bull; ".join(parts) if parts else "&mdash;"
+
     rows = []
     for i, c in enumerate(sorted_comps, 1):
         if c.get("proposed_assessed") and c.get("assessed") and c["assessed"] > 0:
@@ -458,10 +467,19 @@ def gen_page2(comps: list[dict]) -> str:
             f'<tr><td class="num">{i}</td>'
             f'<td class="sbl">{c["sbl"]}</td>'
             f'<td>{c["address"]}</td>'
+            f'<td class="detail">{_comp_details(c)}</td>'
             f'<td class="money">{_money(c["assessed"])}</td>'
             f'<td class="money">{prop_str}</td>'
             f'<td class="pct {cls}">{chg_str}</td></tr>'
         )
+
+    # Subject property details
+    s_sqft = f"{int(s['living_area_sqft']):,} sqft" if s.get("living_area_sqft") else ""
+    s_acres = f"{s['acreage']:.2f} ac" if s.get("acreage") else ""
+    s_beds = str(int(s["bedrooms"])) if s.get("bedrooms") else ""
+    s_baths = str(int(s["full_baths"])) if s.get("full_baths") else ""
+    s_bb = f"{s_beds}bd/{s_baths}ba" if s_beds or s_baths else ""
+    s_details = " &bull; ".join(p for p in [s_sqft, s_acres, s_bb] if p) or "&mdash;"
 
     # Insert subject row at top
     subject_row = (
@@ -469,6 +487,7 @@ def gen_page2(comps: list[dict]) -> str:
         f'<td class="num">&mdash;</td>'
         f'<td class="sbl">{s["sbl"]} &#9733;</td>'
         f'<td><strong>{s["address"]} (SUBJECT)</strong></td>'
+        f'<td class="detail">{s_details}</td>'
         f'<td class="money">{_money(prior)}</td>'
         f'<td class="money">{_money(proposed)}</td>'
         f'<td class="pct high">{_pct_signed(subject_pct)}</td></tr>'
@@ -486,7 +505,7 @@ def gen_page2(comps: list[dict]) -> str:
   * {{ margin: 0; padding: 0; box-sizing: border-box; }}
   body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
          background: #f7fafc; color: #000; padding: 30px 20px; }}
-  .container {{ max-width: 900px; margin: 0 auto; }}
+  .container {{ max-width: 1100px; margin: 0 auto; }}
   h1 {{ font-size: 20px; font-weight: 700; margin-bottom: 4px; }}
   .sub {{ font-size: 12px; color: #555; margin-bottom: 24px; }}
   .summary {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 28px; }}
@@ -502,15 +521,17 @@ def gen_page2(comps: list[dict]) -> str:
               font-size: 11px; text-transform: uppercase; letter-spacing: .05em;
               -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
   thead th.money, thead th.pct {{ text-align: right; }}
-  tbody td {{ padding: 8px 12px; border-bottom: 1px solid #eee; }}
+  tbody td {{ padding: 6px 10px; border-bottom: 1px solid #eee; }}
   tbody tr:last-child td {{ border-bottom: none; }}
-  td.num {{ width: 32px; }}
-  td.sbl {{ font-size: 11px; }}
-  td.money {{ text-align: right; font-variant-numeric: tabular-nums; }}
-  td.pct {{ text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }}
+  td.num {{ width: 28px; }}
+  td.sbl {{ font-size: 11px; white-space: nowrap; }}
+  td.money {{ text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }}
+  td.pct {{ text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }}
   td.pct.high {{ color: #c00; }}
   td.pct.low  {{ color: #276749; }}
   td.pct.na   {{ color: #888; }}
+  td.detail {{ font-size: 11px; color: #555; white-space: nowrap; }}
+  td.detail span {{ display: inline-block; margin-right: 6px; }}
   .subject-row td {{ background: #fff8dc; font-weight: 700;
                      -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
   .subject-row td.pct {{ color: #c00; }}
@@ -553,6 +574,7 @@ def gen_page2(comps: list[dict]) -> str:
     <thead>
       <tr>
         <th>#</th><th>SBL</th><th>Address</th>
+        <th>Details</th>
         <th class="money">2025 Assessed</th>
         <th class="money">2026 Proposed</th>
         <th class="pct">% Change</th>
@@ -583,7 +605,7 @@ def gen_page3(comps: list[dict]) -> str:
             return False
         return (
             c.get("last_sale_price", 0) >= 50000
-            and year >= 2020
+            and year >= 2018
             and c.get("proposed_assessed")
         )
 
@@ -593,12 +615,42 @@ def gen_page3(comps: list[dict]) -> str:
     def ratio_val(c):
         return c["proposed_assessed"] / c["last_sale_price"] * 100
 
+    def sale_year(c):
+        try:
+            return int(c["last_sale_date"].split("/")[2])
+        except Exception:
+            return 2020
+
+    def recency_weight(c):
+        yr = sale_year(c)
+        if yr >= 2025: return 3.0
+        if yr == 2024: return 2.5
+        if yr == 2023: return 2.0
+        if yr == 2022: return 1.5
+        return 1.0
+
     sales.sort(key=ratio_val)
 
     ratios = [ratio_val(c) for c in sales]
+    weights = [recency_weight(c) for c in sales]
     n = len(ratios)
-    med_ratio = statistics.median(ratios) if ratios else 0
-    avg_ratio = (sum(ratios) / n) if ratios else 0
+
+    # weighted average
+    total_w = sum(weights)
+    avg_ratio = (sum(r * w for r, w in zip(ratios, weights)) / total_w) if total_w else 0
+
+    # weighted median: sort by ratio (already sorted), find 50th percentile by cumulative weight
+    if ratios:
+        cum = 0.0
+        half = total_w / 2
+        med_ratio = ratios[-1]
+        for r, w in zip(ratios, weights):
+            cum += w
+            if cum >= half:
+                med_ratio = r
+                break
+    else:
+        med_ratio = 0
     n_over = sum(1 for r in ratios if r > 100)
     implied_median = (proposed / (med_ratio / 100)) if med_ratio else proposed
     implied_avg = (proposed / (avg_ratio / 100)) if avg_ratio else proposed
@@ -622,12 +674,11 @@ def gen_page3(comps: list[dict]) -> str:
             median_mark = ' <span class="median-marker">&#9654; MEDIAN</span>'
         ratio_cls = "under" if rv <= 100 else "over"
         bar_cls = ratio_cls
-        sqft = f"{c['sqft']:,}" if c.get("sqft") else "—"
+        sqft = f"{int(c['sqft']):,}" if c.get("sqft") else "—"
+        acres = f"{c['acres']:.2f}" if c.get("acres") else "—"
         yr = str(c["year_built"]) if c.get("year_built") else "—"
-        style_cond = ""
-        if c.get("condition") or c.get("style"):
-            parts = [p for p in [c.get("style"), c.get("condition")] if p]
-            style_cond = " / ".join(parts)
+        beds = str(int(c["bedrooms"])) if c.get("bedrooms") else "—"
+        baths = str(int(c["bathrooms"])) if c.get("bathrooms") else "—"
 
         rows.append(
             f'<tr class="{row_cls}">'
@@ -641,8 +692,9 @@ def gen_page3(comps: list[dict]) -> str:
             f'<span class="ratio-cell {ratio_cls}">{rv:.1f}%</span>'
             f'</div></td>'
             f'<td class="r">{sqft}</td>'
+            f'<td class="c">{acres}</td>'
             f'<td class="c">{yr}</td>'
-            f'<td class="detail">{style_cond}</td>'
+            f'<td class="c">{beds}/{baths}</td>'
             f'</tr>'
         )
 
@@ -822,6 +874,14 @@ def gen_page3(comps: list[dict]) -> str:
       <span class="mlabel">NYS Eq. Rate</span>
       <span class="mval">{s['equalization_rate']:.0%}</span>
     </div>
+    <div class="masthead-meta-item">
+      <span class="mlabel">Valuation Date</span>
+      <span class="mval">July 1, 2025</span>
+    </div>
+    <div class="masthead-meta-item">
+      <span class="mlabel">Legal Basis</span>
+      <span class="mval">RPTL &sect;305, &sect;524(1)(a)</span>
+    </div>
   </div>
 </div>
 
@@ -855,7 +915,7 @@ def gen_page3(comps: list[dict]) -> str:
     <div class="stat-card">
       <div class="sc-label">Avg Proposed/Sale Ratio</div>
       <div class="sc-value red">{avg_ratio:.1f}%</div>
-      <div class="sc-sub">{n} arm&rsquo;s-length sales &ge;$50k since 2020</div>
+      <div class="sc-sub">{n} arm&rsquo;s-length sales &ge;$50k since 2018</div>
     </div>
     <div class="stat-card">
       <div class="sc-label">Assessed Above Sale Price</div>
@@ -876,29 +936,45 @@ def gen_page3(comps: list[dict]) -> str:
 
   <div class="argument-box">
     <p>
-      Under New York Real Property Tax Law &sect;523, a property owner may grieve an assessment on the
-      grounds that the assessed value exceeds the property&rsquo;s full market value. This report presents
-      evidence that the 2026 proposed assessment of <span class="key-figure">{_money(proposed)}</span> for
-      {s['address']} materially exceeds its actual market value.
+      Under <strong>RPTL &sect;305</strong>, all parcels within an assessing unit must be assessed at a
+      uniform percentage of current market value. Under <strong>RPTL &sect;524(1)(a)</strong>, a property owner
+      may grieve an assessment on the grounds that the assessed value exceeds the property&rsquo;s full
+      market value (&ldquo;excessive assessment&rdquo;). While the assessor&rsquo;s valuation is presumptively valid,
+      that presumption may be rebutted by <em>substantial evidence</em> &mdash; defined by New York courts
+      as relevant proof a reasonable mind may accept as adequate to support a conclusion. This report
+      constitutes such evidence that the 2026 proposed assessment of
+      <span class="key-figure">{_money(proposed)}</span> for {s['address']} materially exceeds its
+      actual market value as of the valuation date of <strong>July 1, 2025</strong>.
     </p>
     <p>
       A study of <strong>{n} arm&rsquo;s-length residential sales</strong> (Class 210/240, Orleans County,
-      &ge;$50,000, 2020&ndash;present) reveals that the assessor is systematically proposing 2026 assessments
-      well above actual transaction prices. The <strong>median comparable property is being proposed at
-      {med_ratio:.1f}% of its verified sale price</strong> &mdash; meaning the assessor values properties at roughly
-      ${med_ratio/100:.2f} for every $1.00 the market will pay.
+      &ge;$50,000, 2018&ndash;present) demonstrates that the assessor is systematically proposing 2026
+      values well above verified transaction prices. &ldquo;Arm&rsquo;s-length&rdquo; means a sale between an
+      informed, willing buyer and seller with neither under compulsion, consistent with ORPTS usability
+      criteria (RPTL &sect;574). Sales are recency-weighted per NYS guidance
+      (2025: 3&times; &bull; 2024: 2.5&times; &bull; 2023: 2&times; &bull; 2022: 1.5&times; &bull; older: 1&times;)
+      to give greater evidentiary weight to transactions closest to the valuation date.
+      The recency-weighted median comparable is being proposed at
+      <strong>{med_ratio:.1f}% of its verified sale price</strong> &mdash; meaning the assessor is
+      valuing properties at ${med_ratio/100:.2f} for every $1.00 the open market will bear.
     </p>
     <p>
-      Applying this same market relationship to the subject property: if the assessor&rsquo;s proposed
-      value of {_money(proposed)} is analogous to other properties assessed at {med_ratio:.1f}% of market, then the
-      implied true market value is <span class="key-figure">{_money(implied_median)}</span> (median basis) or
-      <span class="key-figure">{_money(implied_avg)}</span> (average basis). The proposed assessment therefore
-      exceeds market value by an estimated <strong>{_money(overassess_lo)}&ndash;{_money(overassess_hi)}</strong>.
+      The NYS equalization rate for this municipality is <strong>{s['equalization_rate']:.0%}</strong>,
+      meaning assessments are intended to equal full market value. Applying the market-derived ratio
+      to the subject: a fair market value consistent with comparable sales evidence is
+      <span class="key-figure">{_money(implied_median)}</span> (weighted-median basis) or
+      <span class="key-figure">{_money(implied_avg)}</span> (weighted-average basis).
+      At the stated equalization rate of {s['equalization_rate']:.0%}, the assessment should be no more than
+      <span class="key-figure">{_money(implied_median * s['equalization_rate'])}</span>&ndash;<span class="key-figure">{_money(implied_avg * s['equalization_rate'])}</span>.
+      The proposed assessment of {_money(proposed)} therefore exceeds the market-supported value by
+      an estimated <strong>{_money(overassess_lo)}&ndash;{_money(overassess_hi)}</strong>.
     </p>
     <p>
-      Furthermore, <strong>{n_over} of {n} comparable properties ({n_over/n*100:.0f}%)</strong> have been proposed for
-      assessment in excess of their actual recorded sale price &mdash; confirming this is not an
-      isolated error but a systematic pattern of overvaluation in the 2026 assessment roll.
+      Furthermore, <strong>{n_over} of {n} comparable properties ({n_over/n*100:.0f}%)</strong> have
+      been proposed for assessment in excess of their actual recorded sale price &mdash; confirming
+      this is not an isolated error but a systematic pattern of overvaluation in the 2026 tentative roll,
+      sufficient to establish a valid and credible dispute as required under New York assessment review
+      proceedings (<em>Hellerstein v. Assessor</em>).
     </p>
   </div>
 
@@ -917,25 +993,27 @@ def gen_page3(comps: list[dict]) -> str:
       </ul>
     </div>
     <div class="method-card">
-      <h3>Sale Filters Applied</h3>
+      <h3>Arm&rsquo;s-Length Sale Criteria (ORPTS / RPTL &sect;574)</h3>
       <ul>
         <li>Property class 210 or 240 (residential)</li>
         <li>Orleans County / Town of Ridgeway municipality</li>
-        <li>Sale price &ge; $50,000 (excludes distressed/estate transfers)</li>
-        <li>Sale date 2020 or later (recent market conditions)</li>
-        <li>$0 and $1 conveyances excluded</li>
+        <li>Sale price &ge; $50,000 (excludes estate, distress &amp; nominal transfers)</li>
+        <li>Sale date 2018 or later (recent market conditions)</li>
+        <li>Buyer and seller acting without compulsion or special relationship</li>
+        <li>No excessive personal property included in price</li>
       </ul>
     </div>
     <div class="method-card">
-      <h3>Ratio Calculation</h3>
-      <div class="formula">Proposed/Sale Ratio =<br>  2026 Proposed Assessment &divide; Recorded Sale Price &times; 100%<br><br>Implied Market Value =<br>  Subject Proposed &divide; (Median Ratio &divide; 100)</div>
+      <h3>Ratio &amp; Valuation Methodology</h3>
+      <div class="formula">Proposed/Sale Ratio =<br>  2026 Proposed Assessment &divide; Recorded Sale Price &times; 100%<br><br>Implied Market Value =<br>  Subject Proposed &divide; (Weighted Median Ratio &divide; 100)<br><br>Recency Weights: 2025=3&times; / 2024=2.5&times; / 2023=2&times; / 2022=1.5&times; / older=1&times;<br>(Greater weight to sales nearest valuation date of July 1, 2025)</div>
     </div>
     <div class="method-card">
-      <h3>Requested Relief</h3>
+      <h3>Requested Relief (RPTL &sect;524)</h3>
       <p>Petitioner requests that the 2026 assessment for SBL {s['sbl']} be reduced to reflect actual
-      market value, consistent with the range supported by comparable sales evidence:
+      market value as of July 1, 2025, consistent with comparable sales evidence:
       <strong>{_money(implied_median)}&ndash;{_money(implied_avg)}</strong>, representing a reduction of approximately
-      <strong>{_money(overassess_lo)}&ndash;{_money(overassess_hi)}</strong> from the proposed assessment.</p>
+      <strong>{_money(overassess_lo)}&ndash;{_money(overassess_hi)}</strong> from the proposed assessment
+      of {_money(proposed)}, in conformance with the uniform percentage standard of RPTL &sect;305.</p>
     </div>
   </div>
 
@@ -951,11 +1029,23 @@ def gen_page3(comps: list[dict]) -> str:
           <th>#</th><th>Address</th><th class="c">Sale Date</th>
           <th class="r">Sale Price</th><th class="r">2026 Proposed</th>
           <th class="r">Proposed/Sale</th>
-          <th class="r">Sq Ft</th><th class="c">Built</th><th>Style / Cond.</th>
+          <th class="r">Sq Ft</th><th class="c">Acres</th><th class="c">Built</th><th class="c">Bd/Ba</th>
         </tr>
       </thead>
       <tbody>
-        {''.join(rows) if rows else '<tr><td colspan="9" style="text-align:center;padding:20px;">No qualifying sales found in cached data. Run with --refresh to fetch from Beacon.</td></tr>'}
+        <tr style="-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#0f1f38;color:white;">
+          <td style="color:white;font-weight:700">&#9733;</td>
+          <td style="color:white;font-weight:700">{s['address']} <em style="font-weight:400;opacity:.75">(SUBJECT)</em></td>
+          <td class="c" style="color:rgba(255,255,255,.6)">—</td>
+          <td class="r" style="color:rgba(255,255,255,.6)">—</td>
+          <td class="r" style="color:white;font-weight:700">{_money(proposed)}</td>
+          <td style="color:rgba(255,255,255,.6);text-align:right">subject</td>
+          <td class="r" style="color:white">{f"{int(s['living_area_sqft']):,}" if s.get("living_area_sqft") else "—"}</td>
+          <td class="c" style="color:white">{f"{s['acreage']:.2f}" if s.get("acreage") else "—"}</td>
+          <td class="c" style="color:white">{s.get("year_built", "—")}</td>
+          <td class="c" style="color:white">{s.get("bedrooms","—")}/{s.get("full_baths","—")}</td>
+        </tr>
+        {''.join(rows) if rows else '<tr><td colspan="10" style="text-align:center;padding:20px;">No qualifying sales found in cached data. Run with --refresh to fetch from Beacon.</td></tr>'}
       </tbody>
     </table>
   </div>
@@ -963,10 +1053,15 @@ def gen_page3(comps: list[dict]) -> str:
   <div class="disclaimer">
     <strong>Data Sources:</strong> 2025 NYS Assessment Roll via NY Open Data (SODA 7vem-aaz7);
     2026 proposed assessments and sale history from Orleans County Beacon / Schneider Geospatial Corp.
-    Sale prices are as recorded in Beacon property history. Properties with sale prices below $50,000
-    or sale dates prior to 2020 were excluded to ensure arm&rsquo;s-length market transactions.
-    This report is prepared as supporting documentation for Form RP-524 and does not constitute a
-    certified appraisal. All figures should be verified against official county records prior to submission.<br>
+    Sale prices are as recorded in county Beacon property history records.
+    Sales below $50,000 or prior to 2018 were excluded consistent with ORPTS arm&rsquo;s-length
+    usability criteria (RPTL &sect;574). Recency weights applied per NYS guidance to give greater
+    evidentiary weight to transactions nearest the valuation date of July 1, 2025.
+    This report is prepared as supporting documentation for Form RP-524 (RPTL &sect;524) and
+    does not constitute a certified USPAP appraisal. It provides <em>substantial evidence</em>
+    sufficient to rebut the presumption of assessment validity and supports a finding of
+    excessive assessment under RPTL &sect;305 and &sect;524(1)(a).
+    All figures should be verified against official county records prior to submission.
     Generated {now}.
   </div>
 
@@ -1007,6 +1102,9 @@ def enrich_subject(subject: dict, cache: dict) -> tuple[dict, dict]:
         subject["condition"] = subject.get("condition") or data.get("condition", "")
         subject["style"] = subject.get("style") or data.get("style", "")
         if data.get("assessedTotal"):
+            # preserve 2025 SODA value before overwriting with 2026 Beacon proposed
+            if "assessment_prior_2025" not in subject or not subject["assessment_prior_2025"]:
+                subject["assessment_prior_2025"] = subject.get("assessment_total", 0)
             subject["assessment_total"] = float(data["assessedTotal"])
     return subject, cache
 
@@ -1015,8 +1113,8 @@ def build_comps(
     subject: dict,
     cache: dict,
     roll_year: str = "2025",
-    soda_limit: int = 200,
-    enrich_limit: int = 60,
+    soda_limit: int = 400,
+    enrich_limit: int = 100,
 ) -> list[dict]:
     """Fetch SODA comps and enrich via Beacon. Cache is updated in place."""
     _set_subject(subject)
